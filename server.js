@@ -1,7 +1,11 @@
 const express = require('express');
 const sqlite3 = require('sqlite3').verbose();
 const app = express();
-const PORT = 6767;
+const PORT = process.env.PORT || 6767;
+
+app.listen(PORT, () => {
+    console.log(`Server is running at http://localhost:${PORT}`);
+});
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
@@ -15,7 +19,12 @@ const db = new sqlite3.Database('./ttrpg.db', (err) => {
         console.error('Error opening database', err.message);
     } else {
         console.log('Connected to the SQLite database.');
-        initDatabase();
+        db.run('PRAGMA foreign_keys = ON', (pragmaErr) => {
+            if (pragmaErr) {
+                console.error('Failed to enable foreign keys:', pragmaErr.message);
+            }
+            initDatabase();
+        });
     }
 });
 
@@ -80,29 +89,57 @@ function initDatabase() {
             FOREIGN KEY(campaign_id) REFERENCES campaigns(campaign_id) ON DELETE CASCADE
         )`);
 
+        // Indexes supporting report filters, character detail lookups, and campaign joins
+        db.run(`CREATE INDEX IF NOT EXISTS idx_characters_background ON characters(background)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_characters_subbackground ON characters(subbackground)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_characters_race_species ON characters(race_species)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_characters_player_name ON characters(player_name)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_perks_chr_number ON perks(chr_number)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_attunes_chr_number ON attunes(chr_number)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_abilities_chr_number ON creature_abilities(chr_number)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_items_chr_number ON items(chr_number)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_char_campaigns_campaign_id ON character_campaigns(campaign_id)`);
+
         // Insert Sample Data if empty
-        db.get(`SELECT COUNT(*) as count FROM characters`, (err, row) => {
-            if (row.count === 0) {
-                db.run(`INSERT INTO characters VALUES ('CHR568', 'Kawakami Princess', 'Kai Suggs', 'Fiesty human-looking girl with long horse ears...', 'Warrior', 'Wolverine', 'Umamusume', 'Appears as a human with a horse tail and horse ears...')`);
-                db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR568', 'Weapon Master: Brawling', 'Starting')`);
-                db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR568', 'Speedster', 'Fall 2025 Item Shop')`);
-                db.run(`INSERT INTO attunes (chr_number, attune_name, source) VALUES ('CHR568', 'Cheetah Burst', 'Starting')`);
-                db.run(`INSERT INTO creature_abilities (chr_number, ability_name, source) VALUES ('CHR568', 'Martial Heritage', 'Race')`);
-                db.run(`INSERT INTO items (chr_number, item_name) VALUES ('CHR568', 'Legendary Ring of Vigor')`);
+        db.get(`SELECT COUNT(*) as count FROM characters`, [], (err, row) => {
+            if (err) {
+                console.error('Error counting characters:', err.message);
+                return;
+            }
+            if (row && row.count === 0) {
+                db.serialize(() => {
+                    db.run(`BEGIN TRANSACTION`, (beginErr) => {
+                        if (beginErr) console.error('BEGIN error:', beginErr.message);
+                    });
 
-                db.run(`INSERT INTO characters VALUES ('CHR495', 'Ka''wendir', 'Kai Suggs', 'Goofy lil gun guy', 'Warrior', 'Hawk', 'Elf', '')`);
-                db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR495', 'Apprentice', 'Starting')`);
-                db.run(`INSERT INTO items (chr_number, item_name) VALUES ('CHR495', 'Legendary Ring of Vigor')`);
+                    db.run(`INSERT OR IGNORE INTO characters VALUES ('CHR568', 'Kawakami Princess', 'Kai Suggs', 'Fiesty human-looking girl with long horse ears...', 'Warrior', 'Wolverine', 'Umamusume', 'Appears as a human with a horse tail and horse ears...')`);
+                    db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR568', 'Weapon Master: Brawling', 'Starting')`);
+                    db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR568', 'Speedster', 'Fall 2025 Item Shop')`);
+                    db.run(`INSERT INTO attunes (chr_number, attune_name, source) VALUES ('CHR568', 'Cheetah Burst', 'Starting')`);
+                    db.run(`INSERT INTO creature_abilities (chr_number, ability_name, source) VALUES ('CHR568', 'Martial Heritage', 'Race')`);
+                    db.run(`INSERT INTO items (chr_number, item_name) VALUES ('CHR568', 'Legendary Ring of Vigor')`);
 
-                db.run(`INSERT INTO campaigns VALUES (1, 'The Deserted Archives', 'Exploring a vault in Dahabu for the Vix clan.', 'Online', 'Full-Length', 'Summer 2026')`);
-                db.run(`INSERT INTO campaigns VALUES (2, 'COTSS Crystal in the Sands', 'Newbie campaign exploring a vault in Dahabu.', 'In-Person', 'Full-Length', 'Fall 2026')`);
-                db.run(`INSERT INTO campaigns VALUES (3, 'Big Run 2', 'Go to splatoon world and help them cull some salmonids.', 'In-Person', 'Oneshot', 'January 7th, 2026')`);
+                    db.run(`INSERT OR IGNORE INTO characters VALUES ('CHR495', 'Ka''wendir', 'Kai Suggs', 'Goofy lil gun guy', 'Warrior', 'Hawk', 'Elf', '')`);
+                    db.run(`INSERT INTO perks (chr_number, perk_name, source) VALUES ('CHR495', 'Apprentice', 'Starting')`);
+                    db.run(`INSERT INTO items (chr_number, item_name) VALUES ('CHR495', 'Legendary Ring of Vigor')`);
 
-                db.run(`INSERT INTO character_campaigns VALUES ('CHR568', 1)`);
-                db.run(`INSERT INTO character_campaigns VALUES ('CHR568', 2)`);
-                db.run(`INSERT INTO character_campaigns VALUES ('CHR495', 3)`);
-                
-                console.log('Sample TTRPG character and campaign data inserted.');
+                    db.run(`INSERT OR IGNORE INTO campaigns VALUES (1, 'The Deserted Archives', 'Exploring a vault in Dahabu for the Vix clan.', 'Online', 'Full-Length', 'Summer 2026')`);
+                    db.run(`INSERT OR IGNORE INTO campaigns VALUES (2, 'COTSS Crystal in the Sands', 'Newbie campaign exploring a vault in Dahabu.', 'In-Person', 'Full-Length', 'Fall 2026')`);
+                    db.run(`INSERT OR IGNORE INTO campaigns VALUES (3, 'Big Run 2', 'Go to splatoon world and help them cull some salmonids.', 'In-Person', 'Oneshot', 'January 7th, 2026')`);
+
+                    db.run(`INSERT OR IGNORE INTO character_campaigns VALUES ('CHR568', 1)`);
+                    db.run(`INSERT OR IGNORE INTO character_campaigns VALUES ('CHR568', 2)`);
+                    db.run(`INSERT OR IGNORE INTO character_campaigns VALUES ('CHR495', 3)`);
+
+                    db.run(`COMMIT`, (commitErr) => {
+                        if (commitErr) {
+                            console.error('COMMIT failed, rolling back:', commitErr.message);
+                            db.run(`ROLLBACK`);
+                        } else {
+                            console.log('Sample TTRPG character and campaign data inserted.');
+                        }
+                    });
+                });
             }
         });
     });
@@ -464,7 +501,7 @@ app.get('/add', (req, res) => {
     });
 });
 
-// HANDLE ADD CHARACTER POST
+// HANDLE ADD CHARACTER POST (Transactional insert across character and child tables)
 app.post('/add', (req, res) => {
     const { chr_number, name, player_name, background, subbackground, race_species, backstory, campaigns, perks, attunes, abilities, items, rate_50_bonus } = req.body;
 
@@ -477,13 +514,15 @@ app.post('/add', (req, res) => {
     }
 
     const query = `INSERT INTO characters (chr_number, name, player_name, backstory, background, subbackground, race_species, rate_50_bonus) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
-    
-    db.run(query, [chr_number, name, player_name, backstory, background, subbackground, race_species, rate_50_bonus], (err) => {
-        if (err) {
-            return res.redirect(`/add?error=${encodeURIComponent(err.message)}`);
-        }
 
-        db.serialize(() => {
+    db.serialize(() => {
+        db.run(`BEGIN TRANSACTION`);
+        db.run(query, [chr_number, name, player_name, backstory, background, subbackground, race_species, rate_50_bonus], (err) => {
+            if (err) {
+                db.run(`ROLLBACK`);
+                return res.redirect(`/add?error=${encodeURIComponent(err.message)}`);
+            }
+
             if (campaigns) {
                 const campArray = Array.isArray(campaigns) ? campaigns : [campaigns];
                 campArray.forEach(campId => {
@@ -522,9 +561,15 @@ app.post('/add', (req, res) => {
                     }
                 });
             }
-        });
 
-        res.redirect(`/character/${chr_number}`);
+            db.run(`COMMIT`, (commitErr) => {
+                if (commitErr) {
+                    db.run(`ROLLBACK`);
+                    return res.redirect(`/add?error=${encodeURIComponent(commitErr.message)}`);
+                }
+                res.redirect(`/character/${chr_number}`);
+            });
+        });
     });
 });
 
@@ -625,7 +670,7 @@ app.get('/edit/:id', (req, res) => {
     });
 });
 
-// HANDLE EDIT CHARACTER POST
+// HANDLE EDIT CHARACTER POST (Transactional update across character and child tables)
 app.post('/edit/:id', (req, res) => {
     const chrId = req.params.id;
     const { name, player_name, background, subbackground, race_species, backstory, campaigns, perks, attunes, abilities, items, rate_50_bonus } = req.body;
@@ -636,10 +681,14 @@ app.post('/edit/:id', (req, res) => {
 
     const query = `UPDATE characters SET name = ?, player_name = ?, backstory = ?, background = ?, subbackground = ?, race_species = ?, rate_50_bonus = ? WHERE chr_number = ?`;
 
-    db.run(query, [name, player_name, backstory, background, subbackground, race_species, rate_50_bonus, chrId], (err) => {
-        if (err) return res.redirect(`/edit/${chrId}?error=${encodeURIComponent(err.message)}`);
+    db.serialize(() => {
+        db.run(`BEGIN TRANSACTION`);
+        db.run(query, [name, player_name, backstory, background, subbackground, race_species, rate_50_bonus, chrId], (err) => {
+            if (err) {
+                db.run(`ROLLBACK`);
+                return res.redirect(`/edit/${chrId}?error=${encodeURIComponent(err.message)}`);
+            }
 
-        db.serialize(() => {
             db.run(`DELETE FROM perks WHERE chr_number = ?`, [chrId]);
             db.run(`DELETE FROM attunes WHERE chr_number = ?`, [chrId]);
             db.run(`DELETE FROM creature_abilities WHERE chr_number = ?`, [chrId]);
@@ -684,9 +733,15 @@ app.post('/edit/:id', (req, res) => {
                     }
                 });
             }
-        });
 
-        res.redirect(`/character/${chrId}`);
+            db.run(`COMMIT`, (commitErr) => {
+                if (commitErr) {
+                    db.run(`ROLLBACK`);
+                    return res.redirect(`/edit/${chrId}?error=${encodeURIComponent(commitErr.message)}`);
+                }
+                res.redirect(`/character/${chrId}`);
+            });
+        });
     });
 });
 
